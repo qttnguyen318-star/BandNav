@@ -1,0 +1,195 @@
+<template>
+  <div class="page">
+    <div class="top">
+      <div class="dot" style="background-color: {{online ? '#5CE08A' : '#FF6B6B'}};"></div>
+      <text class="small">{{status}}</text>
+    </div>
+
+    <!-- Chế độ mũi tên lớn (không có ảnh bản đồ) -->
+    <div class="big" if="{{!hasMap}}">
+      <image class="arrow" style="width: {{cfg.as}}px; height: {{cfg.as}}px;" src="{{arrowSrc}}"></image>
+      <text class="dist" style="font-size: {{cfg.ds}}px; color: {{cfg.ac}};">{{distText}}</text>
+      <text class="street" style="font-size: {{cfg.ns}}px;">{{street}}</text>
+    </div>
+
+    <!-- Chế độ có bản đồ: mũi tên nhỏ + mét + tên đường, ảnh bản đồ bên dưới -->
+    <div class="compact" if="{{hasMap}}">
+      <image class="arrowS" src="{{arrowSrc}}"></image>
+      <div class="col">
+        <text class="distS" style="color: {{cfg.ac}};">{{distText}}</text>
+        <text class="streetS">{{street}}</text>
+      </div>
+    </div>
+    <image class="mapimg" if="{{hasMap}}" src="{{mapSrc}}"></image>
+
+    <div class="bottom">
+      <text class="small">{{etaText}}</text>
+      <text class="small">{{speedText}}</text>
+    </div>
+  </div>
+</template>
+
+<style>
+.page { width: 100%; height: 100%; flex-direction: column; align-items: center; background-color: #000000; padding-top: 14px; }
+.top { height: 20px; align-items: center; justify-content: center; }
+.dot { width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; }
+.small { font-size: 18px; color: #9A9AA6; }
+.big { flex-direction: column; align-items: center; }
+.arrow { margin-top: 6px; }
+.dist { font-weight: bold; margin-top: 4px; }
+.street { color: #FFFFFF; width: 180px; text-align: center; lines: 1; text-overflow: ellipsis; margin-top: 2px; }
+.compact { width: 188px; height: 72px; align-items: center; margin-top: 4px; }
+.arrowS { width: 64px; height: 64px; }
+.col { flex-direction: column; margin-left: 6px; width: 118px; }
+.distS { font-size: 30px; font-weight: bold; }
+.streetS { font-size: 16px; color: #FFFFFF; lines: 1; text-overflow: ellipsis; }
+.mapimg { width: 184px; height: 264px; margin-top: 4px; border-radius: 10px; object-fit: cover; }
+.bottom { flex-direction: column; align-items: center; margin-top: 6px; }
+</style>
+
+<script>
+import interconnect from '@system.interconnect'
+import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
+import file from '@system.file'
+import { ImageAssembler } from '../../common/assembler.js'
+
+export default {
+  private: {
+    cfg: { as: 96, ds: 44, ns: 22, ac: '#E7B8FF', vib: 1, keep: 1 },
+    online: false,
+    status: 'Chờ điện thoại',
+    arrowSrc: '/common/m0.png',
+    distText: '--',
+    street: '',
+    etaText: '',
+    speedText: '',
+    hasMap: false,
+    mapSrc: ''
+  },
+
+  onInit() {
+    this.lastMsgAt = 0
+    this.lastStep = -1
+    this.lastCue = 0
+    this.slot = 0
+    this.asm = new ImageAssembler()
+    try {
+      this.conn = interconnect.instance()
+      this.conn.onopen = () => { this.status = 'Đã kết nối' }
+      this.conn.onclose = () => { this.online = false; this.status = 'Mất kết nối' }
+      this.conn.onmessage = (d) => { this.onMsg(d && d.data) }
+    } catch (e) {
+      this.status = 'Lỗi interconnect'
+    }
+    // theo dõi mất tín hiệu: > 8 giây không có gói
+    this.watchdog = setInterval(() => {
+      if (this.lastMsgAt && Date.now() - this.lastMsgAt > 8000) {
+        this.online = false
+        this.status = 'Mất tín hiệu'
+      }
+    }, 2000)
+  },
+
+  onShow() { this.applyKeep() },
+
+  onDestroy() {
+    if (this.watchdog) clearInterval(this.watchdog)
+    try { brightness.setKeepScreenOn({ keepScreenOn: false }) } catch (e) {}
+  },
+
+  applyKeep() {
+    try { brightness.setKeepScreenOn({ keepScreenOn: !!this.cfg.keep }) } catch (e) {}
+  },
+
+  onMsg(raw) {
+    if (!raw) return
+    let m
+    try { m = typeof raw === 'string' ? JSON.parse(raw) : raw } catch (e) { return }
+    this.lastMsgAt = Date.now()
+    this.online = true
+    switch (m.t) {
+      case 'c': this.onConfig(m); break
+      case 'n': this.onNav(m); break
+      case 'I': this.onImage(m); break
+      case 'x': this.onEnd(); break
+    }
+  },
+
+  onConfig(m) {
+    const c = Object.assign({}, this.cfg)
+    ;['as', 'ds', 'ns', 'ac', 'vib', 'keep'].forEach((k) => { if (m[k] !== undefined) c[k] = m[k] })
+    this.cfg = c
+    this.applyKeep()
+  },
+
+  onNav(m) {
+    this.status = m.o ? 'Đang tính lại…' : 'Đang dẫn đường'
+    this.arrowSrc = '/common/m' + (m.m >= 0 && m.m <= 10 ? m.m : 0) + '.png'
+    this.distText = m.d >= 1000 ? (m.d / 1000).toFixed(1) + ' km' : m.d + ' m'
+    this.street = m.o ? 'Lệch tuyến' : (m.s || '')
+    this.etaText = (m.e ? 'Đến ' + m.e : '') + (m.r !== undefined ? '  ' + (m.r >= 1000 ? (m.r / 1000).toFixed(1) + ' km' : m.r + ' m') : '')
+    this.speedText = m.v !== undefined ? m.v + ' km/h' : ''
+    // mp = 1: điện thoại đang gửi ảnh bản đồ; mp = 0: ẩn ảnh, về chế độ mũi tên lớn
+    if (!m.mp && this.hasMap) { this.hasMap = false }
+    this.cue(m)
+  },
+
+  // Ảnh bản đồ: ghép đủ gói -> ghi file tạm (2 ô luân phiên) -> đổi nguồn ảnh
+  onImage(m) {
+    const bytes = this.asm.push(m)
+    if (!bytes) return
+    const uri = 'internal://cache/map' + (this.slot ^ 1) + '.jpg'
+    const oldUri = 'internal://cache/map' + this.slot + '.jpg'
+    file.writeArrayBuffer({
+      uri: uri,
+      buffer: bytes,
+      success: () => {
+        this.slot ^= 1
+        this.mapSrc = uri
+        this.hasMap = true
+        try { file.delete({ uri: oldUri }) } catch (e) {}
+      },
+      fail: (data, code) => { this.status = 'Lỗi ghi ảnh ' + code }
+    })
+  },
+
+  // Rung 1/2/3 nhịp; mỗi (bước, mốc) chỉ rung một lần dù điện thoại gửi lại gói
+  cue(m) {
+    const c = m.c || 0
+    if (!this.cfg.vib) return
+    if (m.o && !this.offVibed) { this.pulse(4); this.offVibed = true; return }
+    if (!m.o) this.offVibed = false
+    if (c > 0 && (m.i !== this.lastStep || c !== this.lastCue)) {
+      this.lastStep = m.i
+      this.lastCue = c
+      this.pulse(c)
+    }
+    if (m.i !== undefined && m.i !== this.lastStep) { this.lastStep = m.i; this.lastCue = 0 }
+  },
+
+  pulse(n) {
+    let i = 0
+    const go = () => {
+      if (i >= n) return
+      try { vibrator.vibrate({ mode: i === n - 1 && n === 4 ? 'long' : 'short' }) } catch (e) {}
+      i++
+      setTimeout(go, 280)
+    }
+    go()
+  },
+
+  onEnd() {
+    this.status = 'Chờ điện thoại'
+    this.arrowSrc = '/common/m0.png'
+    this.distText = '--'
+    this.street = ''
+    this.etaText = ''
+    this.speedText = ''
+    this.hasMap = false
+    this.mapSrc = ''
+    this.lastStep = -1
+    this.lastCue = 0
+  }
+}
+</script>

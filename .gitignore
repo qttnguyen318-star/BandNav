@@ -1,0 +1,6 @@
+node_modules/
+.temp_*/
+build/
+.gradle/
+*.jks
+band-quickapp/sign/
