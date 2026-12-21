@@ -4,6 +4,7 @@
   "versionName": "0.1.0",
   "versionCode": 1,
   "minPlatformVersion": 1000,
+  "icon": "/common/logo.png",
   "deviceTypeList": ["band"],
   "features": [
     { "name": "system.interconnect" },
