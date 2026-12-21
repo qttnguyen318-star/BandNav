@@ -1,0 +1,47 @@
+<template>
+  <div class="box">
+    <text class="txt">{{ status }}</text>
+    <image if="{{ imgSrc }}" src="{{ imgSrc }}" class="img"></image>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import file from '@system.file'
+
+export default {
+  private: {
+    status: 'Chờ Xiaomi 13...',
+    imgSrc: '',
+    conn: null,
+    chunks: []
+  },
+  onInit() {
+    this.conn = interconnect.instance()
+    this.conn.onmessage = (data) => {
+      const msg = JSON.parse(data.data)
+      if (msg.type === 'ping') {
+        this.status = 'Đã nhận PING'
+        this.conn.send({ data: JSON.stringify({ type: 'pong' }) })
+      } else if (msg.type === 'img_start') {
+        this.chunks = []
+        this.status = 'Đang nhận ảnh...'
+      } else if (msg.type === 'img_chunk') {
+        this.chunks.push(msg.b64)
+      } else if (msg.type === 'img_end') {
+        const uri = 'internal://files/map.png'
+        file.writeText({
+          uri,
+          text: this.chunks.join(''),
+          encoding: 'base64',
+          success: () => {
+            this.imgSrc = uri + '?t=' + Date.now()
+            this.status = 'Đã vẽ ảnh!'
+          },
+          fail: () => { this.status = 'Lỗi lưu file' }
+        })
+      }
+    }
+  }
+}
+</script>

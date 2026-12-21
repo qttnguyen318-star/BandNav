@@ -1,0 +1,18 @@
+{
+  "package": "com.wristnav.poc",
+  "name": "WristNavPoC",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "minPlatformVersion": 1000,
+  "deviceTypeList": ["band"],
+  "features": [
+    { "name": "system.interconnect" },
+    { "name": "system.file" }
+  ],
+  "config": {
+    "logLevel": "log"
+  },
+  "router": {
+    "entry": "pages/index"
+  }
+}
