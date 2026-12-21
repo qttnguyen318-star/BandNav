@@ -35,4 +35,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: WristNav-v2-rpk
-          path: v2/vela-poc/dist/*.rpk
+         path: |
+            v2/vela-poc/build/*.rpk
+            v2/vela-poc/dist/*.rpk
