@@ -1,0 +1,20 @@
+name: build-v2
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [v2-wristnav]
+    paths:
+      - "v2/**"
+      - ".github/workflows/build-v2.yml"
+
+jobs:
+  check-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify v2 PoC files
+        run: |
+          test -f v2/vela-poc/src/manifest.json
+          test -f v2/vela-poc/src/pages/index/index.ux
+          test -f v2/android-poc/app/src/main/java/com/wristnav/poc/InterconnectPoc.kt
+          ls -la v2/vela-poc/src v2/android-poc/app/src/main/java/com/wristnav/poc
