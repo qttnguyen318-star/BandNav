@@ -17,4 +17,22 @@ jobs:
           test -f v2/vela-poc/src/manifest.json
           test -f v2/vela-poc/src/pages/index/index.ux
           test -f v2/android-poc/app/src/main/java/com/wristnav/poc/InterconnectPoc.kt
-          ls -la v2/vela-poc/src v2/android-poc/app/src/main/java/com/wristnav/poc
+
+  rpk-v2:
+    needs: check-v2
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build WristNav v2 RPK
+        working-directory: v2/vela-poc
+        run: |
+          for d in debug release; do mkdir -p -m 700 sign/$d; [ -f sign/$d/private.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -keyout sign/$d/private.pem -out sign/$d/certificate.pem -days 3650 -subj "/CN=wristnav"; done
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx aiot build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WristNav-v2-rpk
+          path: v2/vela-poc/dist/*.rpk
