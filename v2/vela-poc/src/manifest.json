@@ -13,6 +13,11 @@
     "logLevel": "log"
   },
   "router": {
-    "entry": "pages/index"
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      }
+    }
   }
 }
