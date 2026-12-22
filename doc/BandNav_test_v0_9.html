@@ -1,0 +1,1647 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BandNav Mobile Prototype v0.9</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Leaflet CSS & JS (safely guarded in JS if CDN is blocked) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+    .app-shell {
+      position: relative;
+      width: 100%;
+      max-width: 430px;
+      height: 100%;
+      margin: 0 auto;
+      background: #f8fafc;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(15, 23, 42, 0.22);
+    }
+
+    /* Safe bottom padding so center tab is never obscured by gesture bar / overlays */
+    .bottom-nav-bar {
+      position: relative;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid #e2e8f0;
+      padding-top: 8px;
+      padding-bottom: max(20px, env(safe-area-inset-bottom));
+      padding-left: 12px;
+      padding-right: 12px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .tab-pane {
+      flex: 1;
+      position: relative;
+      overflow-y: auto;
+      overflow-x: hidden;
+      display: none;
+    }
+    .tab-pane.active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Map wrapper & Leaflet overrides */
+    #map-wrapper {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #e9eef5;
+    }
+    #leaflet-map {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background: transparent;
+      transition: transform 0.3s ease;
+    }
+    .leaflet-container {
+      background: transparent !important;
+      font-family: 'Inter', sans-serif !important;
+    }
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(255, 255, 255, 0.72) !important;
+      padding: 1px 4px !important;
+      border-radius: 4px 0 0 0;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Modal Backdrop & Bottom Sheet */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.48);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-sheet {
+      width: 100%;
+      max-height: 92%;
+      background: #f8fafc;
+      border-radius: 24px 24px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.25);
+      animation: sheetUp 0.22s ease-out;
+    }
+    @keyframes sheetUp {
+      from { transform: translateY(36px); opacity: 0.7; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    /* Toggle Switch */
+    .toggle-switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: #cbd5e1;
+      transition: background 0.2s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+      border: none;
+      padding: 0;
+    }
+    .toggle-switch.on {
+      background: #059669;
+    }
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+      transition: transform 0.2s ease;
+    }
+    .toggle-switch.on::after {
+      transform: translateX(20px);
+    }
+
+    /* Watch Preview Bezel & Shape-Aware Bottom Overlays */
+    .watch-bezel {
+      position: relative;
+      background: #09090b;
+      border: 4px solid #27272a;
+      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.26), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      transition: width 0.28s ease, height 0.28s ease, border-radius 0.28s ease;
+      isolation: isolate;
+      margin: 0 auto;
+    }
+    .watch-viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      border-radius: inherit;
+      isolation: isolate;
+    }
+    .watch-bottom-dock {
+      position: absolute;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      text-align: center;
+      color: #ffffff;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      transition: all 0.22s ease;
+    }
+    /* Pill (e.g. Xiaomi Smart Band 9: 192x490, r=96) */
+    .watch-bottom-dock.shape-pill {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      margin: 0;
+      border-radius: 22px 22px 999px 999px;
+      padding: 10px 8px 16px;
+    }
+    .watch-bottom-dock.shape-pill.size-normal {
+      padding: 12px 8px 18px;
+    }
+    /* Round (e.g. Watch S4, Balance/GTR 4, GT 5: 466x466, r=233) */
+    .watch-bottom-dock.shape-round {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      margin: 0;
+      border-radius: 28px 28px 0 0;
+      padding: 12px 16px 18px;
+    }
+    .watch-bottom-dock.shape-round.size-normal {
+      padding: 15px 18px 22px;
+    }
+    /* Rect (e.g. GTS 4, Watch Fit 3: 390x450 / 408x480) */
+    .watch-bottom-dock.shape-rect {
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      margin: 0;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 8px 12px 10px;
+    }
+    .watch-bottom-dock.shape-rect.size-normal {
+      padding: 11px 12px 13px;
+    }
+
+    /* Toast */
+    #toast-box {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      z-index: 90;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      white-space: nowrap;
+      max-width: 90%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #toast-box.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Toast message box (no alert/confirm) -->
+    <div id="toast-box">Thông báo</div>
+
+    <!-- 1. Top phone status bar (00:48, 5G, 88%) -->
+    <div class="bg-white/95 backdrop-blur-sm px-4 pt-2 pb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-800 shrink-0 z-30 border-b border-slate-100">
+      <span id="status-clock">00:48</span>
+      <div class="flex items-center gap-1.5 text-slate-700">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>
+        <span class="text-[10px]">5G</span>
+        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9.5px] font-extrabold">88%</span>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 2. TAB 1: BẢN ĐỒ                                          -->
+    <!-- ========================================================= -->
+    <section id="tab-map" class="tab-pane active">
+      <div id="map-wrapper">
+        <!-- Inline SVG Hanoi Street Grid Fallback underneath Leaflet -->
+        <svg id="fallback-map-svg" class="absolute inset-0 w-full h-full z-0" viewBox="0 0 430 760" preserveAspectRatio="xMidYMid slice" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="430" height="760" fill="#e9eef5"/>
+          <rect x="24" y="80" width="96" height="110" rx="10" fill="#dce5ef"/>
+          <rect x="150" y="70" width="120" height="90" rx="10" fill="#dce5ef"/>
+          <rect x="300" y="80" width="106" height="125" rx="10" fill="#dce7df"/>
+          <rect x="24" y="220" width="110" height="130" rx="10" fill="#dce7df"/>
+          <rect x="164" y="190" width="106" height="140" rx="10" fill="#dce5ef"/>
+          <rect x="300" y="235" width="106" height="115" rx="10" fill="#dce5ef"/>
+          <rect x="24" y="380" width="120" height="120" rx="10" fill="#dce5ef"/>
+          <rect x="174" y="360" width="110" height="130" rx="10" fill="#dce7df"/>
+          <rect x="310" y="380" width="96" height="140" rx="10" fill="#dce5ef"/>
+          <rect x="30" y="530" width="140" height="120" rx="10" fill="#dce5ef"/>
+          <rect x="200" y="520" width="190" height="130" rx="10" fill="#dce5ef"/>
+          <path d="M0 205 H430" stroke="#ffffff" stroke-width="14"/>
+          <path d="M0 355 H430" stroke="#ffffff" stroke-width="18"/>
+          <path d="M0 510 H430" stroke="#ffffff" stroke-width="12"/>
+          <path d="M142 0 V760" stroke="#ffffff" stroke-width="16"/>
+          <path d="M286 0 V760" stroke="#ffffff" stroke-width="14"/>
+          <path id="fallback-route-line" d="M142 520 V355 H286 V195" stroke="#2563eb" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+          <circle cx="142" cy="520" r="10" fill="#2563eb" fill-opacity="0.24"/>
+          <circle cx="142" cy="520" r="5" fill="#2563eb" stroke="#ffffff" stroke-width="2"/>
+          <text x="16" y="742" fill="#94a3b8" font-size="11" font-weight="600">Hà Nội • Nền dự phòng OSM</text>
+        </svg>
+
+        <!-- Leaflet/OSM Layer -->
+        <div id="leaflet-map"></div>
+
+        <!-- Top Search Bar & Connection Status Pill (jumps to Tab 2) -->
+        <div class="absolute top-3 left-3 right-3 z-20 flex items-center gap-2">
+          <div class="flex-1 bg-white/95 backdrop-blur-md rounded-2xl shadow-md border border-slate-200/80 px-3 py-2 flex items-center gap-2 min-w-0">
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input
+              id="search-input"
+              type="text"
+              placeholder="Tìm địa điểm / link Maps"
+              class="w-full bg-transparent text-[13px] font-medium text-slate-800 placeholder-slate-400 focus:outline-none min-w-0"
+              onkeydown="if(event.key==='Enter') handleSearch()"
+            />
+          </div>
+          <button
+            id="btn-connect-pill"
+            onclick="switchTab('device')"
+            class="shrink-0 bg-white/95 backdrop-blur-md rounded-full shadow-md border border-slate-200/80 px-3 py-2 flex items-center gap-1.5 text-[12px] font-bold text-slate-700 active:scale-95 transition"
+          >
+            <span id="connect-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            <span id="connect-label">Đã nối</span>
+          </button>
+        </div>
+
+        <!-- Floating Right-Side Action Buttons -->
+        <div class="absolute right-3 top-20 z-20 flex flex-col gap-2.5">
+          <!-- Recenter -->
+          <button onclick="recenterMap()" title="Định vị lại" class="w-10 h-10 bg-white/95 backdrop-blur-md rounded-full shadow-md border border-slate-200/80 flex items-center justify-center text-slate-700 active:scale-95 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="7"/></svg>
+          </button>
+          <!-- 2D/3D Toggle -->
+          <button id="btn-2d3d" onclick="toggle2D3D()" title="Chế độ 2D / 3D" class="w-10 h-10 bg-white/95 backdrop-blur-md rounded-full shadow-md border border-slate-200/80 flex items-center justify-center text-[11px] font-extrabold text-slate-800 active:scale-95 transition">
+            2D
+          </button>
+          <!-- Speed / Alerts Toggle -->
+          <button id="btn-speed-layer" onclick="toggleSpeedLayer()" title="Biển báo & Tốc độ" class="w-10 h-10 bg-white/95 backdrop-blur-md rounded-full shadow-md border border-slate-200/80 flex items-center justify-center text-slate-700 active:scale-95 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+          </button>
+          <!-- Route Options (emerald sliders) -->
+          <button onclick="openModal('modal-route-options')" title="Tùy chọn tuyến" class="w-10 h-10 bg-emerald-600 rounded-full shadow-md flex items-center justify-center text-white active:scale-95 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </button>
+        </div>
+
+        <!-- Speed Warning Badge -->
+        <div id="map-speed-badge" class="hidden absolute left-3 top-20 z-20 bg-white/95 backdrop-blur-md rounded-2xl shadow-md border border-slate-200/80 px-2.5 py-2 flex items-center gap-2">
+          <div class="w-8 h-8 rounded-full border-[3px] border-red-500 flex items-center justify-center text-[11px] font-extrabold text-slate-900">50</div>
+          <div class="leading-tight">
+            <p class="text-[10px] font-bold text-slate-400">Tốc độ OSM</p>
+            <p class="text-[11px] font-extrabold text-slate-800">50 km/h</p>
+          </div>
+        </div>
+
+        <!-- Bottom Sheet -->
+        <div class="absolute bottom-3 left-3 right-3 z-20 bg-white/97 backdrop-blur-md rounded-3xl shadow-xl border border-slate-200/80 p-3.5">
+          <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-2.5"></div>
+
+          <!-- Idle State -->
+          <div id="sheet-idle">
+            <div class="flex items-start justify-between gap-2 mb-2.5">
+              <div class="min-w-0">
+                <h2 class="text-[15px] font-extrabold text-slate-900 leading-tight">Đi đâu hôm nay?</h2>
+                <p class="text-[11px] font-medium text-slate-500 mt-0.5 truncate">Xuất phát: Đường Láng, Đống Đa • Valhalla xe máy</p>
+              </div>
+              <button onclick="pasteSampleLink()" class="shrink-0 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/70 rounded-full px-3 py-1.5 text-[11px] font-bold flex items-center gap-1 active:scale-95 transition">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                Dán link
+              </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="selectQuickPlace('Hồ Gươm', 21.0285, 105.8542)" class="bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200/70 rounded-full px-3 py-1.5 text-[11.5px] font-semibold active:scale-95 transition">Hồ Gươm</button>
+              <button onclick="selectQuickPlace('BX Giáp Bát', 20.9803, 105.8415)" class="bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200/70 rounded-full px-3 py-1.5 text-[11.5px] font-semibold active:scale-95 transition">BX Giáp Bát</button>
+              <button onclick="selectQuickPlace('Cầu Giấy', 21.0313, 105.7985)" class="bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200/70 rounded-full px-3 py-1.5 text-[11.5px] font-semibold active:scale-95 transition">Cầu Giấy</button>
+              <button onclick="selectQuickPlace('Vinhomes Star City (TH)', 19.8067, 105.7975)" class="bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200/70 rounded-full px-3 py-1.5 text-[11.5px] font-semibold active:scale-95 transition">Vinhomes Star City (TH)</button>
+            </div>
+          </div>
+
+          <!-- Active Route State -->
+          <div id="sheet-route" class="hidden">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2"/><path d="M5 9l4-4 4 4"/></svg>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-baseline gap-1.5">
+                    <span id="route-next-dist" class="text-[17px] font-extrabold text-slate-900 whitespace-nowrap">450 m</span>
+                    <span id="route-next-turn" class="text-[11px] font-bold text-emerald-700 truncate">Rẽ phải</span>
+                  </div>
+                  <p id="route-dest-name" class="text-[12px] font-semibold text-slate-600 truncate">Đường Láng → Hồ Gươm</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <p id="route-total-eta" class="text-[13px] font-extrabold text-emerald-600 whitespace-nowrap">10 phút</p>
+                <p id="route-total-dist" class="text-[11px] font-semibold text-slate-500 whitespace-nowrap">6,9 km</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-2">
+              <button id="btn-sim-toggle" onclick="toggleSimulation()" class="col-span-5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-2.5 text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                <svg id="btn-sim-icon" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                <span id="btn-sim-text">Bắt đầu</span>
+              </button>
+              <button onclick="pushToWatchPreview()" title="Đẩy sang đồng hồ" class="col-span-4 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 rounded-xl py-2.5 text-[11.5px] font-bold flex items-center justify-center gap-1 active:scale-95 transition">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="16" rx="5"/><path d="M9 4V2h6v2M9 20v2h6v-2"/></svg>
+                <span>Đồng hồ</span>
+              </button>
+              <button onclick="clearRoute()" class="col-span-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl py-2.5 text-[12px] font-bold active:scale-95 transition">
+                Dừng
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 3. TAB 2: THIẾT BỊ                                        -->
+    <!-- ========================================================= -->
+    <section id="tab-device" class="tab-pane bg-slate-50 px-4 pt-4 pb-6 space-y-5">
+      <div class="flex items-center justify-between">
+        <h1 class="text-[22px] font-extrabold text-slate-900 tracking-tight">Thiết bị</h1>
+        <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 rounded-full">BandNav v0.9</span>
+      </div>
+
+      <!-- Top Device Card -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/75 shadow-sm flex items-center gap-3.5">
+        <div class="w-12 h-16 bg-slate-900 rounded-[18px] border-2 border-slate-700 flex items-center justify-center shrink-0 shadow-inner">
+          <svg class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+        </div>
+        <div class="flex-1 min-w-0">
+          <p id="device-card-name" class="text-[14.5px] font-extrabold text-slate-900 truncate">Xiaomi Smart Band 9</p>
+          <p id="device-card-specs" class="text-[11px] font-semibold text-slate-500 mt-0.5 truncate">192 × 490 px • pill • vela</p>
+          <button onclick="cycleConnectState()" class="flex items-center gap-1.5 mt-1">
+            <span id="device-card-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="device-card-status" class="text-[11px] font-semibold text-emerald-600">Đã kết nối • Sẵn sàng</span>
+          </button>
+        </div>
+        <button onclick="openDevicePicker()" class="shrink-0 rounded-full border-[1.5px] border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3.5 py-2 text-[11.5px] font-bold active:scale-95 transition">
+          Đổi thiết bị
+        </button>
+      </div>
+
+      <!-- Section: GIAO DIỆN ĐỒNG HỒ (Above Kết nối) -->
+      <div>
+        <p class="text-[11px] font-bold text-slate-400 tracking-wider uppercase px-1.5 mb-2">GIAO DIỆN ĐỒNG HỒ</p>
+        <div class="bg-white rounded-3xl border border-slate-200/75 shadow-sm divide-y divide-slate-100 overflow-hidden">
+          <button onclick="openModal('modal-watch-screen')" class="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left">
+            <div class="w-9 h-9 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-[13.5px] font-bold text-slate-800">Tùy chỉnh màn hình đồng hồ</p>
+              <p class="text-[11px] text-slate-500 truncate">Xem trước bản đồ/chữ, độ mờ, cỡ mũi tên</p>
+            </div>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+
+          <button onclick="openModal('modal-vibration')" class="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left">
+            <div class="w-9 h-9 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4 8v8M20 8v8M2 11v2M22 11v2"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Rung báo rẽ</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Section: KẾT NỐI -->
+      <div>
+        <p class="text-[11px] font-bold text-slate-400 tracking-wider uppercase px-1.5 mb-2">KẾT NỐI</p>
+        <div class="bg-white rounded-3xl border border-slate-200/75 shadow-sm divide-y divide-slate-100 overflow-hidden">
+          <div class="px-4 py-3.5 flex items-center gap-3">
+            <button onclick="document.getElementById('zip-file-input').click()" class="flex-1 flex items-center gap-3 text-left min-w-0">
+              <div class="w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <p class="text-[13.5px] font-bold text-slate-800 truncate">Chọn file nhật ký Mi Fitness (.zip)</p>
+                <p id="zip-status-text" class="text-[11px] text-slate-500 truncate">Chưa nạp file wearablelog</p>
+              </div>
+            </button>
+            <button onclick="loadSampleZip()" class="shrink-0 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-2.5 py-1.5 rounded-full active:scale-95 transition">
+              Nạp mẫu
+            </button>
+          </div>
+          <input id="zip-file-input" type="file" accept=".zip" class="hidden" onchange="handleZipSelected(this)" />
+
+          <button onclick="openModal('modal-guide')" class="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left">
+            <div class="w-9 h-9 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Cách kết nối</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+
+          <div class="px-4 py-3.5 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-[13.5px] font-bold text-slate-800">Chế độ thông báo dự phòng</p>
+              <p class="text-[11px] text-slate-500">Đẩy mũi tên qua thông báo nếu chưa có app đồng hồ</p>
+            </div>
+            <button id="toggle-fallback-notify" class="toggle-switch" onclick="toggleSwitch(this, 'Thông báo dự phòng')"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: HOẠT ĐỘNG NỀN -->
+      <div>
+        <p class="text-[11px] font-bold text-slate-400 tracking-wider uppercase px-1.5 mb-2">HOẠT ĐỘNG NỀN</p>
+        <div class="bg-white rounded-3xl border border-slate-200/75 shadow-sm overflow-hidden">
+          <button onclick="showToast('Quyền chạy nền & GPS đều đã sẵn sàng')" class="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left">
+            <div class="w-9 h-9 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Thiết lập & quyền chạy nền</span>
+            <span class="text-[12px] font-bold text-emerald-600">Đã xong</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 6. TAB 3: CÀI ĐẶT                                         -->
+    <!-- ========================================================= -->
+    <section id="tab-settings" class="tab-pane bg-slate-50 px-4 pt-4 pb-6 space-y-5">
+      <h1 class="text-[22px] font-extrabold text-slate-900 tracking-tight">Cài đặt</h1>
+
+      <div>
+        <p class="text-[11px] font-bold text-slate-400 tracking-wider uppercase px-1.5 mb-2">ỨNG DỤNG</p>
+        <div class="bg-white rounded-3xl border border-slate-200/75 shadow-sm divide-y divide-slate-100 overflow-hidden">
+          <div class="px-4 py-3.5 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Ngôn ngữ & Giao diện</span>
+            <span class="text-[12px] font-semibold text-slate-400">Tiếng Việt • Sáng</span>
+          </div>
+          <div class="px-4 py-3.5 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Dữ liệu bản đồ</span>
+            <span class="text-[12px] font-semibold text-slate-400">OpenStreetMap • Valhalla</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <p class="text-[11px] font-bold text-slate-400 tracking-wider uppercase px-1.5 mb-2">HỖ TRỢ & THÔNG TIN</p>
+        <div class="bg-white rounded-3xl border border-slate-200/75 shadow-sm divide-y divide-slate-100 overflow-hidden">
+          <button onclick="openModal('modal-guide')" class="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left">
+            <div class="w-9 h-9 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Hướng dẫn nhanh</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+
+          <button onclick="openModal('modal-logs')" class="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-slate-50 active:bg-slate-100 transition text-left">
+            <div class="w-9 h-9 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Nhật ký kỹ thuật</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+
+          <div class="px-4 py-3.5 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><circle cx="12" cy="8" r="0.6" fill="currentColor"/></svg>
+            </div>
+            <span class="flex-1 text-[13.5px] font-bold text-slate-800">Giới thiệu ứng dụng</span>
+            <span class="text-[12px] font-bold text-slate-400">BandNav v0.9</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom 3-Tab Navigation Bar -->
+    <nav class="bottom-nav-bar">
+      <button onclick="switchTab('map')" id="nav-btn-map" class="flex flex-col items-center justify-center gap-1 py-1 text-emerald-600 font-bold transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+        <span class="text-[11px]">Bản đồ</span>
+      </button>
+      <button onclick="switchTab('device')" id="nav-btn-device" class="flex flex-col items-center justify-center gap-1 py-1 text-slate-400 font-semibold transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="16" rx="5"/><path d="M9 4V2h6v2M9 20v2h6v-2"/></svg>
+        <span class="text-[11px]">Thiết bị</span>
+      </button>
+      <button onclick="switchTab('settings')" id="nav-btn-settings" class="flex flex-col items-center justify-center gap-1 py-1 text-slate-400 font-semibold transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="text-[11px]">Cài đặt</span>
+      </button>
+    </nav>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: ROUTE OPTIONS                                      -->
+    <!-- ========================================================= -->
+    <div id="modal-route-options" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-route-options')">
+      <div class="modal-sheet">
+        <div class="px-5 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h3 class="text-[16px] font-extrabold text-slate-900">Tùy chọn tuyến đường</h3>
+            <p class="text-[11px] text-slate-500">Áp dụng cho dẫn đường & OSRM</p>
+          </div>
+          <button onclick="closeModal('modal-route-options')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="p-4 space-y-4 overflow-y-auto no-scrollbar">
+          <div class="bg-white rounded-2xl p-3.5 border border-slate-200/70">
+            <p class="text-[12px] font-bold text-slate-700 mb-2">Phương tiện</p>
+            <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+              <button onclick="setVehicle('motorbike')" id="veh-motorbike" class="py-2 rounded-lg text-[12px] font-bold bg-emerald-600 text-white shadow-sm transition">Xe máy</button>
+              <button onclick="setVehicle('car')" id="veh-car" class="py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition">Ô tô</button>
+              <button onclick="setVehicle('foot')" id="veh-foot" class="py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition">Đi bộ</button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden">
+            <div class="px-4 py-3 flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-slate-800">Tránh cao tốc</span>
+              <button class="toggle-switch on" onclick="toggleSwitch(this, 'Tránh cao tốc')"></button>
+            </div>
+            <div class="px-4 py-3 flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-slate-800">Tránh phà</span>
+              <button class="toggle-switch" onclick="toggleSwitch(this, 'Tránh phà')"></button>
+            </div>
+            <div class="px-4 py-3 flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-slate-800">Tránh đường thu phí</span>
+              <button class="toggle-switch" onclick="toggleSwitch(this, 'Tránh đường thu phí')"></button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden">
+            <div class="px-4 py-3 flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-slate-800">Giữ sáng màn hình</span>
+              <button class="toggle-switch on" onclick="toggleSwitch(this, 'Giữ sáng màn hình')"></button>
+            </div>
+            <div class="px-4 py-3 flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-slate-800">Cảnh báo tốc độ (OSM)</span>
+              <button class="toggle-switch on" onclick="toggleSwitch(this, 'Cảnh báo tốc độ')"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 5. MODAL: 2-STEP BRAND -> MODEL PICKER                    -->
+    <!-- ========================================================= -->
+    <div id="modal-device-picker" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-device-picker')">
+      <div class="modal-sheet">
+        <div class="px-5 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h3 id="picker-title" class="text-[16px] font-extrabold text-slate-900">Chọn hãng đồng hồ</h3>
+            <p id="picker-subtitle" class="text-[11px] text-slate-500">Bước 1/2 • Chọn hệ thiết bị đeo</p>
+          </div>
+          <button onclick="closeModal('modal-device-picker')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="picker-step-brand" class="p-4 space-y-2.5 overflow-y-auto no-scrollbar">
+          <button onclick="pickBrand('xiaomi')" class="w-full bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-emerald-400 flex items-center justify-between text-left active:scale-[0.99] transition">
+            <div>
+              <p class="text-[14px] font-extrabold text-slate-900">Xiaomi / Redmi</p>
+              <p class="text-[11px] text-slate-500">Smart Band 8/9, Pro, Watch S4, Redmi Watch 5</p>
+            </div>
+            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button onclick="pickBrand('amazfit')" class="w-full bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-emerald-400 flex items-center justify-between text-left active:scale-[0.99] transition">
+            <div>
+              <p class="text-[14px] font-extrabold text-slate-900">Amazfit / Zepp OS</p>
+              <p class="text-[11px] text-slate-500">Balance, GTR 4, T-Rex 3, GTS 4, Bip 5</p>
+            </div>
+            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button onclick="pickBrand('huawei')" class="w-full bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-emerald-400 flex items-center justify-between text-left active:scale-[0.99] transition">
+            <div>
+              <p class="text-[14px] font-extrabold text-slate-900">Huawei / Honor</p>
+              <p class="text-[11px] text-slate-500">Watch GT 5, Watch 4, Watch Fit 3, Band 9</p>
+            </div>
+            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+        <div id="picker-step-model" class="hidden p-4 space-y-2 overflow-y-auto no-scrollbar">
+          <button onclick="backToBrandPicker()" class="mb-1 text-[12px] font-bold text-emerald-600 flex items-center gap-1">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
+            Chọn lại hãng
+          </button>
+          <div id="picker-model-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 4. MODAL: WATCH SCREEN PREVIEW                            -->
+    <!-- ========================================================= -->
+    <div id="modal-watch-screen" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-watch-screen')">
+      <div class="modal-sheet">
+        <div class="px-5 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between shrink-0">
+          <div class="min-w-0">
+            <h3 class="text-[16px] font-extrabold text-slate-900">Màn hình đồng hồ</h3>
+            <p id="watch-modal-specs" class="text-[11px] font-semibold text-emerald-600 truncate">Xiaomi Smart Band 9 • 192 × 490 px • pill • vela</p>
+          </div>
+          <button onclick="closeModal('modal-watch-screen')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="p-4 space-y-3.5 overflow-y-auto no-scrollbar pb-8">
+          <!-- Display Mode -->
+          <div class="bg-white rounded-2xl p-3 border border-slate-200/70">
+            <p class="text-[11.5px] font-bold text-slate-700 mb-2">Dạng hiển thị</p>
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+              <button onclick="setBandDisplayMode('map')" id="mode-btn-map" class="text-[12px] font-bold py-2 rounded-lg bg-emerald-600 text-white shadow-sm transition">Thông báo bản đồ</button>
+              <button onclick="setBandDisplayMode('text')" id="mode-btn-text" class="text-[12px] font-semibold py-2 rounded-lg text-slate-600 transition">Thông báo chữ</button>
+            </div>
+          </div>
+
+          <!-- Live Watch Bezel -->
+          <div class="flex flex-col items-center py-1">
+            <div id="preview-watch-bezel" class="watch-bezel" style="width: 118px; height: 300px; border-radius: 58px;">
+              <div class="watch-viewport">
+                <!-- MAP MODE -->
+                <div id="band-view-map" class="absolute inset-0 bg-[#e8edf3]">
+                  <svg class="absolute inset-0 w-full h-full" viewBox="0 0 144 252" preserveAspectRatio="xMidYMid slice" fill="none">
+                    <rect width="144" height="252" fill="#e9eef5"/>
+                    <rect x="6" y="18" width="46" height="50" rx="5" fill="#d9e2ec"/>
+                    <rect x="92" y="18" width="46" height="54" rx="5" fill="#d9e2ec"/>
+                    <rect x="8" y="88" width="44" height="62" rx="5" fill="#dbe5df"/>
+                    <rect x="92" y="92" width="46" height="58" rx="5" fill="#d9e2ec"/>
+                    <rect x="10" y="168" width="42" height="64" rx="5" fill="#d9e2ec"/>
+                    <rect x="92" y="168" width="46" height="64" rx="5" fill="#dbe5df"/>
+                    <path d="M0 78 H144" stroke="#ffffff" stroke-width="8"/>
+                    <path d="M0 159 H144" stroke="#ffffff" stroke-width="6"/>
+                    <path d="M72 0 V252" stroke="#ffffff" stroke-width="11"/>
+                    <path d="M72 246 V78 H134" stroke="#2563eb" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="72" cy="148" r="10" fill="#2563eb" fill-opacity="0.22"/>
+                    <polygon points="72,137 80,155 72,151 64,155" fill="#2563eb" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
+                  </svg>
+
+                  <div class="relative z-10 flex justify-center pt-2.5">
+                    <span id="preview-map-clock" class="text-[9px] font-bold text-slate-800 bg-white/85 backdrop-blur-sm px-2 py-0.5 rounded-full shadow-sm">00:48</span>
+                  </div>
+
+                  <!-- Shape-Aware Bottom Overlay -->
+                  <div id="preview-map-bottom-bar" class="watch-bottom-dock shape-pill" style="background-color: rgba(15, 23, 42, 0.65);">
+                    <div class="flex items-center justify-center gap-1 whitespace-nowrap">
+                      <span id="preview-map-arrow-box" class="flex items-center shrink-0"></span>
+                      <span id="preview-map-dist" class="font-extrabold text-white leading-none whitespace-nowrap" style="font-size: 12px;">200 m</span>
+                    </div>
+                    <div id="preview-map-road" class="font-semibold text-white/95 truncate max-w-full mt-0.5" style="font-size: 11px;">Đường Láng</div>
+                    <div id="preview-map-eta" class="hidden text-[8.5px] font-bold truncate max-w-full mt-0.5 whitespace-nowrap" style="color: #22c55e;">10 phút • 6,9 km</div>
+                  </div>
+                </div>
+
+                <!-- TEXT MODE -->
+                <div id="band-view-text" class="hidden absolute inset-0 bg-black flex flex-col items-center justify-center px-3 text-center">
+                  <span id="preview-band-arrow-box" class="mb-1.5 flex items-center justify-center"></span>
+                  <span id="preview-band-dist" class="font-extrabold text-white leading-none whitespace-nowrap" style="font-size: 22px;">200 m</span>
+                  <span id="preview-band-road" class="font-semibold text-slate-200 mt-1.5 truncate max-w-full" style="font-size: 12px;">Đường Láng</span>
+                  <span id="preview-band-eta" class="text-[10px] font-bold mt-2 whitespace-nowrap" style="color: #22c55e;">10 phút • 6,9 km</span>
+                </div>
+              </div>
+            </div>
+            <p class="text-[10px] text-slate-400 mt-2">Bản xem trước mô phỏng đúng tỷ lệ pixel</p>
+          </div>
+
+          <!-- Controls -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/70 space-y-4">
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <p class="text-[12px] font-semibold text-slate-700">Độ mờ nền chỉ dẫn</p>
+                <span id="overlay-opacity-value" class="text-[12px] font-bold text-emerald-600">65%</span>
+              </div>
+              <input id="overlay-opacity-slider" type="range" min="20" max="95" value="65" class="w-full accent-emerald-600" oninput="setOverlayOpacity(this.value)" />
+            </div>
+
+            <div>
+              <p class="text-[12px] font-semibold text-slate-700 mb-2">Độ gọn khung dưới</p>
+              <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button onclick="setCompactMode('compact')" id="compact-btn-compact" class="text-[11.5px] font-bold py-1.5 rounded-lg bg-emerald-600 text-white shadow-sm transition">Gọn</button>
+                <button onclick="setCompactMode('normal')" id="compact-btn-normal" class="text-[11.5px] font-semibold py-1.5 rounded-lg text-slate-600 transition">Vừa</button>
+              </div>
+            </div>
+
+            <div>
+              <p class="text-[12px] font-semibold text-slate-700 mb-2">Cỡ mũi tên</p>
+              <div class="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
+                <button onclick="setArrowSize('xs')" id="arrow-btn-xs" class="text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition">Siêu nhỏ</button>
+                <button onclick="setArrowSize('sm')" id="arrow-btn-sm" class="text-[10.5px] whitespace-nowrap font-bold py-1.5 px-1 rounded-lg bg-emerald-600 text-white shadow-sm transition">Nhỏ</button>
+                <button onclick="setArrowSize('md')" id="arrow-btn-md" class="text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition">Vừa</button>
+                <button onclick="setArrowSize('lg')" id="arrow-btn-lg" class="text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition">Lớn</button>
+              </div>
+            </div>
+
+            <div>
+              <p class="text-[12px] font-semibold text-slate-700 mb-2">Cỡ chữ khoảng cách</p>
+              <div class="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
+                <button onclick="setDistSize('xs')" id="dist-btn-xs" class="text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition">Siêu nhỏ</button>
+                <button onclick="setDistSize('sm')" id="dist-btn-sm" class="text-[10.5px] whitespace-nowrap font-bold py-1.5 px-1 rounded-lg bg-emerald-600 text-white shadow-sm transition">Nhỏ</button>
+                <button onclick="setDistSize('md')" id="dist-btn-md" class="text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition">Vừa</button>
+                <button onclick="setDistSize('lg')" id="dist-btn-lg" class="text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition">Lớn</button>
+              </div>
+            </div>
+
+            <div>
+              <p class="text-[12px] font-semibold text-slate-700 mb-2">Màu nhấn</p>
+              <div class="flex items-center gap-3">
+                <button onclick="setAccentColor('#22c55e', this)" class="accent-dot w-7 h-7 rounded-full bg-[#22c55e] ring-2 ring-offset-2 ring-emerald-600" aria-label="Emerald"></button>
+                <button onclick="setAccentColor('#38bdf8', this)" class="accent-dot w-7 h-7 rounded-full bg-[#38bdf8] ring-offset-2" aria-label="Blue"></button>
+                <button onclick="setAccentColor('#facc15', this)" class="accent-dot w-7 h-7 rounded-full bg-[#facc15] ring-offset-2" aria-label="Amber"></button>
+                <button onclick="setAccentColor('#fb923c', this)" class="accent-dot w-7 h-7 rounded-full bg-[#fb923c] ring-offset-2" aria-label="Orange"></button>
+                <button onclick="setAccentColor('#ffffff', this)" class="accent-dot w-7 h-7 rounded-full bg-white border border-slate-300 ring-offset-2" aria-label="White"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: VIBRATION                                          -->
+    <!-- ========================================================= -->
+    <div id="modal-vibration" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-vibration')">
+      <div class="modal-sheet">
+        <div class="px-5 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h3 class="text-[16px] font-extrabold text-slate-900">Rung báo rẽ</h3>
+            <p class="text-[11px] text-slate-500">Chọn khoảng cách và nhịp rung</p>
+          </div>
+          <button onclick="closeModal('modal-vibration')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="p-4 space-y-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/70">
+            <p class="text-[12px] font-bold text-slate-700 mb-2">Khoảng cách báo rung</p>
+            <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+              <button onclick="setVibDist('50m')" id="vib-d-50m" class="py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition">50m</button>
+              <button onclick="setVibDist('150m')" id="vib-d-150m" class="py-2 rounded-lg text-[12px] font-bold bg-emerald-600 text-white shadow-sm transition">150m</button>
+              <button onclick="setVibDist('300m')" id="vib-d-300m" class="py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition">300m</button>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/70">
+            <p class="text-[12px] font-bold text-slate-700 mb-2">Kiểu rung</p>
+            <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+              <button onclick="setVibStyle('Nhẹ')" id="vib-s-Nhẹ" class="py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition">Nhẹ</button>
+              <button onclick="setVibStyle('Nhịp kép')" id="vib-s-Nhịp kép" class="py-2 rounded-lg text-[12px] font-bold bg-emerald-600 text-white shadow-sm transition">Nhịp kép</button>
+              <button onclick="setVibStyle('Liên tục')" id="vib-s-Liên tục" class="py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition">Liên tục</button>
+            </div>
+          </div>
+          <button onclick="showToast('Đã gửi thử rung: ' + vibDist + ' • ' + vibStyle)" class="w-full bg-emerald-600 text-white rounded-xl py-3 text-[13px] font-bold active:scale-[0.99] transition">
+            Gửi thử rung sang đồng hồ
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: QUICK GUIDE                                        -->
+    <!-- ========================================================= -->
+    <div id="modal-guide" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-guide')">
+      <div class="modal-sheet">
+        <div class="px-5 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between">
+          <h3 class="text-[16px] font-extrabold text-slate-900">Hướng dẫn nhanh</h3>
+          <button onclick="closeModal('modal-guide')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="p-4 space-y-3 overflow-y-auto no-scrollbar">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/70">
+            <p class="text-[13px] font-bold text-slate-900 mb-1">1. Chọn đúng mẫu đồng hồ</p>
+            <p class="text-[12px] text-slate-600 leading-relaxed">Vào Tab <b>Thiết bị</b> → bấm <b>Đổi thiết bị</b> → chọn Hãng và Model để khung hiển thị khớp đúng tỷ lệ pixel thật.</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/70">
+            <p class="text-[13px] font-bold text-slate-900 mb-1">2. Nạp file nhật ký Mi Fitness (.zip)</p>
+            <p class="text-[12px] text-slate-600 leading-relaxed">Trong Mi Fitness, xuất nhật ký <code>wearablelog</code> rồi chọn ở Tab <b>Thiết bị</b> (hoặc bấm <b>Nạp mẫu</b> để test nhanh).</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/70">
+            <p class="text-[13px] font-bold text-slate-900 mb-1">3. Dẫn đường bằng Google Maps link</p>
+            <p class="text-[12px] text-slate-600 leading-relaxed">Dán link chia sẻ có tọa độ <code>@lat,lng</code> vào ô tìm kiếm ở Tab <b>Bản đồ</b> để tính tuyến OSRM bám đường thật.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: TECHNICAL LOGS                                     -->
+    <!-- ========================================================= -->
+    <div id="modal-logs" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-logs')">
+      <div class="modal-sheet">
+        <div class="px-5 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h3 class="text-[16px] font-extrabold text-slate-900">Nhật ký kỹ thuật</h3>
+            <p class="text-[11px] text-slate-500">Theo dõi hoạt động GPS, OSRM & thiết bị</p>
+          </div>
+          <button onclick="closeModal('modal-logs')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="p-4 space-y-3 overflow-y-auto no-scrollbar">
+          <pre id="log-output" class="bg-slate-900 text-emerald-300 text-[11px] font-mono p-3.5 rounded-2xl max-h-64 overflow-y-auto whitespace-pre-wrap leading-relaxed"></pre>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="copyLogs()" class="bg-emerald-600 text-white rounded-xl py-2.5 text-[12px] font-bold">Copy log</button>
+            <button onclick="clearLogs()" class="bg-slate-200 text-slate-700 rounded-xl py-2.5 text-[12px] font-bold">Xóa log</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. DEVICE PROFILES (13 models across 3 brands)
+    // =========================================================
+    const DEVICE_PROFILES = [
+      { id: "xiaomi_band_9", brand: "xiaomi", name: "Xiaomi Smart Band 9", shape: "pill", width: 192, height: 490, cornerRadius: 96, protocol: "vela" },
+      { id: "xiaomi_band_8", brand: "xiaomi", name: "Xiaomi Smart Band 8", shape: "pill", width: 192, height: 490, cornerRadius: 96, protocol: "vela" },
+      { id: "xiaomi_band_9_pro", brand: "xiaomi", name: "Xiaomi Smart Band 9 Pro", shape: "rect", width: 336, height: 480, cornerRadius: 72, protocol: "vela" },
+      { id: "xiaomi_watch_s4", brand: "xiaomi", name: "Xiaomi Watch S4", shape: "round", width: 466, height: 466, cornerRadius: 233, protocol: "vela" },
+      { id: "redmi_watch_5", brand: "xiaomi", name: "Redmi Watch 5", shape: "rect", width: 390, height: 450, cornerRadius: 92, protocol: "vela" },
+
+      { id: "amazfit_balance", brand: "amazfit", name: "Amazfit Balance / GTR 4", shape: "round", width: 466, height: 466, cornerRadius: 233, protocol: "zepp" },
+      { id: "amazfit_trex_3", brand: "amazfit", name: "Amazfit T-Rex 3", shape: "round", width: 480, height: 480, cornerRadius: 240, protocol: "zepp" },
+      { id: "amazfit_gts_4", brand: "amazfit", name: "Amazfit GTS 4", shape: "rect", width: 390, height: 450, cornerRadius: 84, protocol: "zepp" },
+      { id: "amazfit_bip_5", brand: "amazfit", name: "Amazfit Bip 5", shape: "rect", width: 320, height: 380, cornerRadius: 64, protocol: "zepp" },
+
+      { id: "huawei_gt5_46", brand: "huawei", name: "Huawei Watch GT 5 (46mm)", shape: "round", width: 466, height: 466, cornerRadius: 233, protocol: "harmony" },
+      { id: "huawei_watch_4", brand: "huawei", name: "Huawei Watch 4 / 4 Pro", shape: "round", width: 466, height: 466, cornerRadius: 233, protocol: "harmony" },
+      { id: "huawei_fit_3", brand: "huawei", name: "Huawei Watch Fit 3", shape: "rect", width: 408, height: 480, cornerRadius: 96, protocol: "harmony" },
+      { id: "huawei_band_9", brand: "huawei", name: "Huawei Band 9", shape: "rect", width: 194, height: 368, cornerRadius: 40, protocol: "harmony" }
+    ];
+
+    // =========================================================
+    // 2. APP STATE
+    // =========================================================
+    const START_POINT = { name: "Đường Láng, Đống Đa", lat: 21.0152, lng: 105.8058 };
+    let selectedDevice = DEVICE_PROFILES[0];
+    let isConnected = true;
+    let vehicleMode = "motorbike";
+    let is3D = false;
+    let speedLayerOn = false;
+    let overlayOpacity = 65;
+    let bandCompactMode = "compact";
+    let accentColor = "#22c55e";
+    let arrowSizeMode = "sm";
+    let distSizeMode = "sm";
+    let vibDist = "150m";
+    let vibStyle = "Nhịp kép";
+    let logs = [];
+
+    let map = null;
+    let routeLayer = null;
+    let startMarker = null;
+    let destMarker = null;
+    let simMarker = null;
+    let simCoords = [];
+    let simIndex = 0;
+    let simTimer = null;
+
+    // =========================================================
+    // 3. UTILITIES
+    // =========================================================
+    function formatDistance(meters) {
+      if (!isFinite(meters) || meters < 0) return "0 m";
+      if (meters >= 1000) {
+        const km = (meters / 1000).toFixed(1).replace(".", ",");
+        return `${km} km`;
+      }
+      if (meters >= 100) {
+        const rounded50 = Math.round(meters / 50) * 50;
+        if (rounded50 >= 1000) return "1,0 km";
+        return `${rounded50} m`;
+      }
+      return `${Math.round(meters)} m`;
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById("toast-box");
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => box.classList.remove("show"), 2200);
+    }
+
+    function addLog(msg) {
+      const now = new Date();
+      const ts = now.toTimeString().slice(0, 8);
+      logs.unshift(`[${ts}] ${msg}`);
+      if (logs.length > 40) logs.pop();
+      const el = document.getElementById("log-output");
+      if (el) el.textContent = logs.join("\n");
+    }
+
+    function copyLogs() {
+      const ta = document.createElement("textarea");
+      ta.value = logs.join("\n");
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Đã copy nhật ký kỹ thuật");
+      } catch (e) {
+        showToast("Không thể copy log");
+      }
+      document.body.removeChild(ta);
+    }
+
+    function clearLogs() {
+      logs = [];
+      addLog("Đã xóa nhật ký");
+    }
+
+    function updateClock() {
+      const c1 = document.getElementById("status-clock");
+      const c2 = document.getElementById("preview-map-clock");
+      if (c1) c1.textContent = "00:48";
+      if (c2) c2.textContent = "00:48";
+    }
+
+    // =========================================================
+    // 4. NAVIGATION & MODALS
+    // =========================================================
+    function switchTab(tab) {
+      ["map", "device", "settings"].forEach((t) => {
+        const pane = document.getElementById(`tab-${t}`);
+        const btn = document.getElementById(`nav-btn-${t}`);
+        if (pane) pane.classList.toggle("active", t === tab);
+        if (btn) {
+          btn.className = t === tab
+            ? "flex flex-col items-center justify-center gap-1 py-1 text-emerald-600 font-bold transition"
+            : "flex flex-col items-center justify-center gap-1 py-1 text-slate-400 font-semibold transition";
+        }
+      });
+      if (tab === "map" && map) {
+        setTimeout(() => {
+          try { map.invalidateSize(); } catch (e) {}
+        }, 120);
+      }
+    }
+
+    function openModal(id) {
+      const m = document.getElementById(id);
+      if (m) m.classList.add("open");
+    }
+
+    function closeModal(id) {
+      const m = document.getElementById(id);
+      if (m) m.classList.remove("open");
+    }
+
+    function toggleSwitch(el, label) {
+      el.classList.toggle("on");
+      const isOn = el.classList.contains("on");
+      addLog(`${label}: ${isOn ? "Bật" : "Tắt"}`);
+    }
+
+    function cycleConnectState() {
+      isConnected = !isConnected;
+      const dot = document.getElementById("connect-dot");
+      const lbl = document.getElementById("connect-label");
+      const dDot = document.getElementById("device-card-dot");
+      const dStatus = document.getElementById("device-card-status");
+
+      if (isConnected) {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500";
+        lbl.textContent = "Đã nối";
+        dDot.className = "w-2 h-2 rounded-full bg-emerald-500";
+        dStatus.className = "text-[11px] font-semibold text-emerald-600";
+        dStatus.textContent = "Đã kết nối • Sẵn sàng";
+        showToast(`Đã kết nối ${selectedDevice.name}`);
+        addLog(`Kết nối thành công: ${selectedDevice.name}`);
+      } else {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-slate-400";
+        lbl.textContent = "Chưa nối";
+        dDot.className = "w-2 h-2 rounded-full bg-slate-400";
+        dStatus.className = "text-[11px] font-semibold text-slate-500";
+        dStatus.textContent = "Chưa kết nối";
+        addLog(`Ngắt kết nối: ${selectedDevice.name}`);
+      }
+    }
+
+    function handleZipSelected(input) {
+      if (input.files && input.files[0]) {
+        const name = input.files[0].name;
+        document.getElementById("zip-status-text").textContent = `Đã nạp: ${name}`;
+        isConnected = false;
+        cycleConnectState();
+        addLog(`Đã nạp file nhật ký: ${name}`);
+      }
+    }
+
+    function loadSampleZip() {
+      document.getElementById("zip-status-text").textContent = "Đã nạp: wearablelog_sample.zip";
+      isConnected = false;
+      cycleConnectState();
+      addLog("Nạp mẫu wearablelog_sample.zip thành công");
+    }
+
+    function pushToWatchPreview() {
+      addLog(`Đẩy tuyến hiện tại sang ${selectedDevice.name} (${selectedDevice.width} × ${selectedDevice.height} px)`);
+      openModal("modal-watch-screen");
+      showToast(`Đã đẩy tuyến sang ${selectedDevice.name}`);
+    }
+
+    // =========================================================
+    // 5. MAP & OSRM ROUTING (SAFE FALLBACK)
+    // =========================================================
+    function initMap() {
+      try {
+        if (typeof L === "undefined") {
+          addLog("Leaflet CDN bị chặn -> Dùng nền SVG dự phòng");
+          return;
+        }
+        map = L.map("leaflet-map", {
+          center: [START_POINT.lat, START_POINT.lng],
+          zoom: 14,
+          zoomControl: false
+        });
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "© OSM"
+        }).addTo(map);
+
+        startMarker = L.circleMarker([START_POINT.lat, START_POINT.lng], {
+          radius: 7,
+          fillColor: "#2563eb",
+          color: "#ffffff",
+          weight: 2.5,
+          fillOpacity: 1
+        }).addTo(map);
+
+        addLog("Khởi tạo bản đồ Leaflet / OSM thành công");
+      } catch (err) {
+        addLog(`Lỗi khởi tạo Leaflet: ${err.message}`);
+      }
+    }
+
+    function recenterMap() {
+      if (map && typeof L !== "undefined") {
+        try { map.setView([START_POINT.lat, START_POINT.lng], 14, { animate: true }); } catch (e) {}
+      }
+      showToast("Đã định vị về Đường Láng");
+    }
+
+    function toggle2D3D() {
+      is3D = !is3D;
+      const btn = document.getElementById("btn-2d3d");
+      btn.textContent = is3D ? "3D" : "2D";
+      btn.classList.toggle("text-emerald-600", is3D);
+      const wrap = document.getElementById("leaflet-map");
+      if (wrap) {
+        wrap.style.transform = is3D ? "perspective(700px) rotateX(18deg) scale(1.06)" : "none";
+      }
+    }
+
+    function toggleSpeedLayer() {
+      speedLayerOn = !speedLayerOn;
+      document.getElementById("map-speed-badge").classList.toggle("hidden", !speedLayerOn);
+      document.getElementById("btn-speed-layer").classList.toggle("text-red-500", speedLayerOn);
+    }
+
+    function setVehicle(mode) {
+      vehicleMode = mode;
+      ["motorbike", "car", "foot"].forEach((m) => {
+        const el = document.getElementById(`veh-${m}`);
+        if (!el) return;
+        el.className = m === mode
+          ? "py-2 rounded-lg text-[12px] font-bold bg-emerald-600 text-white shadow-sm transition"
+          : "py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition";
+      });
+      addLog(`Đổi phương tiện: ${mode}`);
+    }
+
+    function pasteSampleLink() {
+      const sample = "https://maps.google.com/?q=21.0285,105.8542";
+      document.getElementById("search-input").value = sample;
+      handleSearch();
+    }
+
+    function handleSearch() {
+      const raw = document.getElementById("search-input").value.trim();
+      if (!raw) return;
+
+      const match = raw.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+      if (match) {
+        const lat = parseFloat(match[1]);
+        const lng = parseFloat(match[2]);
+        selectQuickPlace(`Tọa độ (${lat.toFixed(4)}, ${lng.toFixed(4)})`, lat, lng);
+        return;
+      }
+
+      const low = raw.toLowerCase();
+      if (low.includes("hồ gươm") || low.includes("ho guom")) {
+        selectQuickPlace("Hồ Gươm", 21.0285, 105.8542);
+      } else if (low.includes("giáp bát")) {
+        selectQuickPlace("BX Giáp Bát", 20.9803, 105.8415);
+      } else if (low.includes("cầu giấy")) {
+        selectQuickPlace("Cầu Giấy", 21.0313, 105.7985);
+      } else if (low.includes("vinhomes") || low.includes("thanh hóa")) {
+        selectQuickPlace("Vinhomes Star City (TH)", 19.8067, 105.7975);
+      } else {
+        showToast("Đã định vị mẫu tới Hồ Gươm");
+        selectQuickPlace(raw, 21.0285, 105.8542);
+      }
+    }
+
+    async function selectQuickPlace(name, destLat, destLng) {
+      stopSimulation();
+      addLog(`Tìm tuyến OSRM tới: ${name}`);
+      document.getElementById("sheet-idle").classList.add("hidden");
+      document.getElementById("sheet-route").classList.remove("hidden");
+      document.getElementById("route-dest-name").textContent = `Đường Láng → ${name}`;
+
+      const url = `https://router.project-osrm.org/route/v1/driving/${START_POINT.lng},${START_POINT.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true`;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const route = data.routes && data.routes[0];
+        if (!route) throw new Error("Không có tuyến");
+
+        const coords = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+        const distM = route.distance;
+        const durMin = Math.max(1, Math.round(route.duration / 60));
+        const firstStepDist = (route.legs && route.legs[0] && route.legs[0].steps && route.legs[0].steps[0] && route.legs[0].steps[0].distance) || Math.min(450, distM);
+
+        simCoords = coords;
+        drawRouteOnMap(coords, name);
+        updateRouteUI(firstStepDist, distM, durMin, name);
+        addLog(`OSRM OK: ${formatDistance(distM)} • ${durMin} phút`);
+      } catch (err) {
+        const fallbackCoords = [
+          [START_POINT.lat, START_POINT.lng],
+          [(START_POINT.lat + destLat) / 2, START_POINT.lng],
+          [destLat, destLng]
+        ];
+        const estDist = calcApproxMeters(START_POINT.lat, START_POINT.lng, destLat, destLng) * 1.25;
+        const estMin = Math.max(3, Math.round(estDist / 450));
+        simCoords = fallbackCoords;
+        drawRouteOnMap(fallbackCoords, name);
+        updateRouteUI(Math.min(450, estDist), estDist, estMin, name);
+        addLog(`OSRM offline -> Dùng tuyến dự phòng (${formatDistance(estDist)})`);
+      }
+    }
+
+    function calcApproxMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function drawRouteOnMap(coords, name) {
+      if (!map || typeof L === "undefined") return;
+      try {
+        if (routeLayer) map.removeLayer(routeLayer);
+        if (destMarker) map.removeLayer(destMarker);
+        routeLayer = L.polyline(coords, { color: "#2563eb", weight: 6, opacity: 0.9 }).addTo(map);
+        const last = coords[coords.length - 1];
+        destMarker = L.circleMarker(last, {
+          radius: 7,
+          fillColor: "#059669",
+          color: "#ffffff",
+          weight: 2.5,
+          fillOpacity: 1
+        }).bindTooltip(name).addTo(map);
+        map.fitBounds(routeLayer.getBounds(), { padding: [45, 110] });
+      } catch (e) {}
+    }
+
+    function updateRouteUI(nextDistM, totalDistM, totalMin, roadName) {
+      const nextStr = formatDistance(nextDistM);
+      const totalStr = formatDistance(totalDistM);
+      document.getElementById("route-next-dist").textContent = nextStr;
+      document.getElementById("route-total-dist").textContent = totalStr;
+      document.getElementById("route-total-eta").textContent = `${totalMin} phút`;
+
+      document.getElementById("preview-map-dist").textContent = nextStr;
+      document.getElementById("preview-band-dist").textContent = nextStr;
+      document.getElementById("preview-map-road").textContent = roadName;
+      document.getElementById("preview-band-road").textContent = roadName;
+      document.getElementById("preview-map-eta").textContent = `${totalMin} phút • ${totalStr}`;
+      document.getElementById("preview-band-eta").textContent = `${totalMin} phút • ${totalStr}`;
+    }
+
+    function toggleSimulation() {
+      if (simTimer) {
+        stopSimulation();
+        return;
+      }
+      if (!simCoords || simCoords.length < 2) {
+        showToast("Hãy chọn điểm đến trước");
+        return;
+      }
+      simIndex = 0;
+      document.getElementById("btn-sim-text").textContent = "Tạm dừng";
+      addLog("Bắt đầu dẫn đường");
+      simTimer = setInterval(() => {
+        simIndex++;
+        if (simIndex >= simCoords.length) {
+          stopSimulation();
+          showToast("Đã tới điểm đến!");
+          return;
+        }
+        const pt = simCoords[simIndex];
+        if (map && typeof L !== "undefined") {
+          try {
+            if (!simMarker) {
+              simMarker = L.circleMarker(pt, { radius: 8, fillColor: "#f59e0b", color: "#fff", weight: 2, fillOpacity: 1 }).addTo(map);
+            } else {
+              simMarker.setLatLng(pt);
+            }
+          } catch (e) {}
+        }
+        const remRatio = 1 - simIndex / simCoords.length;
+        const fakeRem = Math.max(15, Math.round(remRatio * 450));
+        const remStr = formatDistance(fakeRem);
+        document.getElementById("route-next-dist").textContent = remStr;
+        document.getElementById("preview-map-dist").textContent = remStr;
+        document.getElementById("preview-band-dist").textContent = remStr;
+      }, 650);
+    }
+
+    function stopSimulation() {
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+      }
+      const txt = document.getElementById("btn-sim-text");
+      if (txt) txt.textContent = "Bắt đầu";
+    }
+
+    function clearRoute() {
+      stopSimulation();
+      if (map && typeof L !== "undefined") {
+        try {
+          if (routeLayer) map.removeLayer(routeLayer);
+          if (destMarker) map.removeLayer(destMarker);
+          if (simMarker) map.removeLayer(simMarker);
+        } catch (e) {}
+      }
+      routeLayer = null;
+      destMarker = null;
+      simMarker = null;
+      document.getElementById("sheet-route").classList.add("hidden");
+      document.getElementById("sheet-idle").classList.remove("hidden");
+      updateRouteUI(200, 6900, 10, "Đường Láng");
+      addLog("Đã dừng dẫn đường");
+    }
+
+    // =========================================================
+    // 6. 2-STEP DEVICE PICKER & SHAPE-AWARE WATCH PREVIEW
+    // =========================================================
+    function openDevicePicker() {
+      backToBrandPicker();
+      openModal("modal-device-picker");
+    }
+
+    function backToBrandPicker() {
+      document.getElementById("picker-title").textContent = "Chọn hãng đồng hồ";
+      document.getElementById("picker-subtitle").textContent = "Bước 1/2 • Chọn hệ thiết bị đeo";
+      document.getElementById("picker-step-brand").classList.remove("hidden");
+      document.getElementById("picker-step-model").classList.add("hidden");
+    }
+
+    function pickBrand(brand) {
+      const titles = { xiaomi: "Xiaomi / Redmi", amazfit: "Amazfit / Zepp OS", huawei: "Huawei / Honor" };
+      document.getElementById("picker-title").textContent = titles[brand] || brand;
+      document.getElementById("picker-subtitle").textContent = "Bước 2/2 • Chọn đúng mẫu đồng hồ";
+      document.getElementById("picker-step-brand").classList.add("hidden");
+      document.getElementById("picker-step-model").classList.remove("hidden");
+
+      const list = document.getElementById("picker-model-list");
+      const models = DEVICE_PROFILES.filter((d) => d.brand === brand);
+      list.innerHTML = models.map((m) => `
+        <button onclick="selectDevice('${m.id}')" class="w-full bg-white rounded-2xl p-3.5 border ${m.id === selectedDevice.id ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200/80'} flex items-center justify-between text-left active:scale-[0.99] transition">
+          <div>
+            <p class="text-[13.5px] font-bold text-slate-900">${m.name}</p>
+            <p class="text-[11px] font-medium text-slate-500 mt-0.5">${m.width} × ${m.height} px • ${m.shape} • ${m.protocol}</p>
+          </div>
+          <span class="text-[10.5px] font-bold px-2 py-0.5 rounded-full ${m.id === selectedDevice.id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${m.id === selectedDevice.id ? 'Đang dùng' : m.shape}</span>
+        </button>
+      `).join("");
+    }
+
+    function selectDevice(id) {
+      const profile = DEVICE_PROFILES.find((d) => d.id === id);
+      if (!profile) return;
+      selectedDevice = profile;
+      applyDeviceProfile(profile);
+      closeModal("modal-device-picker");
+      showToast(`Đã chọn ${profile.name}`);
+      addLog(`Đổi thiết bị: ${profile.name} (${profile.width} × ${profile.height} px, ${profile.shape})`);
+    }
+
+    function applyDeviceProfile(profile) {
+      const specs = `${profile.width} × ${profile.height} px • ${profile.shape} • ${profile.protocol}`;
+      document.getElementById("device-card-name").textContent = profile.name;
+      document.getElementById("device-card-specs").textContent = specs;
+      document.getElementById("watch-modal-specs").textContent = `${profile.name} • ${specs}`;
+
+      const bezel = document.getElementById("preview-watch-bezel");
+      const maxH = 290;
+      const maxW = 240;
+      const scale = Math.min(maxW / profile.width, maxH / profile.height);
+      const w = Math.round(profile.width * scale);
+      const h = Math.round(profile.height * scale);
+      const r = profile.shape === "round" ? Math.round(w / 2) : Math.round(profile.cornerRadius * scale);
+
+      bezel.style.width = `${w}px`;
+      bezel.style.height = `${h}px`;
+      bezel.style.borderRadius = `${r}px`;
+
+      applyDockLayout();
+      setOverlayOpacity(overlayOpacity);
+    }
+
+    function applyDockLayout() {
+      const bar = document.getElementById("preview-map-bottom-bar");
+      if (!bar) return;
+      bar.classList.remove("shape-pill", "shape-round", "shape-rect", "size-normal");
+      bar.classList.add(`shape-${selectedDevice.shape}`);
+      if (bandCompactMode === "normal") {
+        bar.classList.add("size-normal");
+      }
+      const eta = document.getElementById("preview-map-eta");
+      if (eta) eta.classList.toggle("hidden", bandCompactMode === "compact");
+    }
+
+    function setBandDisplayMode(mode) {
+      const isMap = mode === "map";
+      document.getElementById("band-view-map").classList.toggle("hidden", !isMap);
+      document.getElementById("band-view-text").classList.toggle("hidden", isMap);
+      document.getElementById("mode-btn-map").className = isMap
+        ? "text-[12px] font-bold py-2 rounded-lg bg-emerald-600 text-white shadow-sm transition"
+        : "text-[12px] font-semibold py-2 rounded-lg text-slate-600 transition";
+      document.getElementById("mode-btn-text").className = !isMap
+        ? "text-[12px] font-bold py-2 rounded-lg bg-emerald-600 text-white shadow-sm transition"
+        : "text-[12px] font-semibold py-2 rounded-lg text-slate-600 transition";
+    }
+
+    function setOverlayOpacity(val) {
+      overlayOpacity = Number(val);
+      const bar = document.getElementById("preview-map-bottom-bar");
+      if (bar) {
+        bar.style.backgroundColor = `rgba(15, 23, 42, ${(overlayOpacity / 100).toFixed(2)})`;
+      }
+      document.getElementById("overlay-opacity-value").textContent = `${overlayOpacity}%`;
+    }
+
+    function setCompactMode(mode) {
+      bandCompactMode = mode;
+      const isCompact = mode === "compact";
+      document.getElementById("compact-btn-compact").className = isCompact
+        ? "text-[11.5px] font-bold py-1.5 rounded-lg bg-emerald-600 text-white shadow-sm transition"
+        : "text-[11.5px] font-semibold py-1.5 rounded-lg text-slate-600 transition";
+      document.getElementById("compact-btn-normal").className = !isCompact
+        ? "text-[11.5px] font-bold py-1.5 rounded-lg bg-emerald-600 text-white shadow-sm transition"
+        : "text-[11.5px] font-semibold py-1.5 rounded-lg text-slate-600 transition";
+      applyDockLayout();
+    }
+
+    function renderArrowIcons() {
+      const mapSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="${accentColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V9a4 4 0 0 1 4-4h10"/><path d="m15 1 4 4-4 4"/></svg>`;
+      const textSvg = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${accentColor}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V9a4 4 0 0 1 4-4h10"/><path d="m15 1 4 4-4 4"/></svg>`;
+      document.getElementById("preview-map-arrow-box").innerHTML = mapSvg;
+      document.getElementById("preview-band-arrow-box").innerHTML = textSvg;
+      setArrowSize(arrowSizeMode);
+    }
+
+    function setArrowSize(size) {
+      arrowSizeMode = size;
+      const mapSizes = { xs: 10, sm: 13, md: 16, lg: 19 };
+      const textSizes = { xs: 18, sm: 22, md: 28, lg: 34 };
+      ["xs", "sm", "md", "lg"].forEach((k) => {
+        const el = document.getElementById(`arrow-btn-${k}`);
+        if (!el) return;
+        el.className = k === size
+          ? "text-[10.5px] whitespace-nowrap font-bold py-1.5 px-1 rounded-lg bg-emerald-600 text-white shadow-sm transition"
+          : "text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition";
+      });
+      const mSvg = document.querySelector("#preview-map-arrow-box svg");
+      const tSvg = document.querySelector("#preview-band-arrow-box svg");
+      if (mSvg) { mSvg.setAttribute("width", mapSizes[size]); mSvg.setAttribute("height", mapSizes[size]); }
+      if (tSvg) { tSvg.setAttribute("width", textSizes[size]); tSvg.setAttribute("height", textSizes[size]); }
+    }
+
+    function setDistSize(size) {
+      distSizeMode = size;
+      const mapFont = { xs: "10px", sm: "12px", md: "14px", lg: "16px" };
+      const textFont = { xs: "17px", sm: "22px", md: "26px", lg: "30px" };
+      ["xs", "sm", "md", "lg"].forEach((k) => {
+        const el = document.getElementById(`dist-btn-${k}`);
+        if (!el) return;
+        el.className = k === size
+          ? "text-[10.5px] whitespace-nowrap font-bold py-1.5 px-1 rounded-lg bg-emerald-600 text-white shadow-sm transition"
+          : "text-[10.5px] whitespace-nowrap font-semibold py-1.5 px-1 rounded-lg text-slate-600 transition";
+      });
+      document.getElementById("preview-map-dist").style.fontSize = mapFont[size];
+      document.getElementById("preview-band-dist").style.fontSize = textFont[size];
+    }
+
+    function setAccentColor(color, btn) {
+      accentColor = color;
+      document.querySelectorAll(".accent-dot").forEach((d) => {
+        d.classList.remove("ring-2", "ring-emerald-600");
+      });
+      if (btn) btn.classList.add("ring-2", "ring-emerald-600");
+      document.getElementById("preview-map-eta").style.color = color;
+      document.getElementById("preview-band-eta").style.color = color;
+      renderArrowIcons();
+    }
+
+    function setVibDist(d) {
+      vibDist = d;
+      ["50m", "150m", "300m"].forEach((k) => {
+        const el = document.getElementById(`vib-d-${k}`);
+        if (!el) return;
+        el.className = k === d
+          ? "py-2 rounded-lg text-[12px] font-bold bg-emerald-600 text-white shadow-sm transition"
+          : "py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition";
+      });
+    }
+
+    function setVibStyle(s) {
+      vibStyle = s;
+      ["Nhẹ", "Nhịp kép", "Liên tục"].forEach((k) => {
+        const el = document.getElementById(`vib-s-${k}`);
+        if (!el) return;
+        el.className = k === s
+          ? "py-2 rounded-lg text-[12px] font-bold bg-emerald-600 text-white shadow-sm transition"
+          : "py-2 rounded-lg text-[12px] font-semibold text-slate-600 transition";
+      });
+    }
+
+    // =========================================================
+    // 7. INITIALIZE
+    // =========================================================
+    window.addEventListener("load", () => {
+      updateClock();
+      initMap();
+      renderArrowIcons();
+      applyDeviceProfile(selectedDevice);
+      setCompactMode("compact");
+      setArrowSize("sm");
+      setDistSize("sm");
+      setOverlayOpacity(65);
+      addLog("Khởi tạo BandNav Mobile Prototype v0.9 thành công");
+    });
+  </script>
+<script>
+// v0.9: tìm kiếm thật + tuyến Valhalla (ghi đè các hàm giả lập của v0.9)
+let steps = [];
+const TURN = t => ({9:"Chếch phải",10:"Rẽ phải",11:"Ngoặt phải",12:"Quay đầu",13:"Quay đầu",14:"Ngoặt trái",15:"Rẽ trái",16:"Chếch trái",26:"Vào vòng xuyến",4:"Đến nơi",5:"Đến nơi",6:"Đến nơi"}[t] || "Đi thẳng");
+async function handleSearch() {
+  const raw = document.getElementById("search-input").value.trim();
+  if (!raw) return;
+  const m = raw.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || raw.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+  if (m) return selectQuickPlace("Điểm đã chọn", +m[1], +m[2]);
+  if (/^https?:/i.test(raw)) return showToast("Bản web không mở được link rút gọn. Dán link đầy đủ hoặc tọa độ");
+  try {
+    const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=vn&accept-language=vi&q=" + encodeURIComponent(raw));
+    const d = await r.json();
+    if (!d[0]) return showToast("Không tìm thấy địa điểm");
+    selectQuickPlace(d[0].display_name.split(",")[0], +d[0].lat, +d[0].lon);
+  } catch (e) { showToast("Lỗi mạng, chưa tìm được"); }
+}
+function decode6(s) {
+  let i = 0, lat = 0, lng = 0, out = [];
+  const next = () => { let b, sh = 0, v = 0; do { b = s.charCodeAt(i++) - 63; v |= (b & 31) << sh; sh += 5; } while (b >= 32); return v & 1 ? ~(v >> 1) : v >> 1; };
+  while (i < s.length) { lat += next(); lng += next(); out.push([lat / 1e6, lng / 1e6]); }
+  return out;
+}
+function showStep(dist, turn) {
+  ["route-next-dist","preview-map-dist","preview-band-dist"].forEach(id => document.getElementById(id).textContent = formatDistance(dist));
+  document.getElementById("route-next-turn").textContent = turn;
+}
+async function selectQuickPlace(name, lat, lng) {
+  stopSimulation();
+  const costing = vehicleMode === "car" ? "auto" : /walk|foot/.test(vehicleMode) ? "pedestrian" : "motor_scooter";
+  const q = { locations: [{ lat: START_POINT.lat, lon: START_POINT.lng }, { lat, lon: lng }], costing, units: "kilometers" };
+  try {
+    const r = await fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(q)));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const trip = (await r.json()).trip, leg = trip.legs[0];
+    simCoords = decode6(leg.shape);
+    steps = leg.maneuvers.slice(1).map(s => ({ at: s.begin_shape_index, turn: TURN(s.type) }));
+    document.getElementById("sheet-idle").classList.add("hidden");
+    document.getElementById("sheet-route").classList.remove("hidden");
+    document.getElementById("route-dest-name").textContent = `${START_POINT.name} → ${name}`;
+    drawRouteOnMap(simCoords, name);
+    const first = leg.maneuvers[0].length * 1000;
+    updateRouteUI(first, trip.summary.length * 1000, Math.max(1, Math.round(trip.summary.time / 60)), name);
+    showStep(first, steps[0] ? steps[0].turn : "Đi thẳng");
+    addLog(`Valhalla ${costing} OK`);
+  } catch (e) { showToast("Không tính được tuyến (cần mạng)"); addLog("Lỗi tuyến: " + e.message); }
+}
+function toggleSimulation() {
+  if (simTimer) return stopSimulation();
+  if (!simCoords || simCoords.length < 2) return showToast("Hãy chọn điểm đến trước");
+  simIndex = 0;
+  document.getElementById("btn-sim-text").textContent = "Tạm dừng";
+  simTimer = setInterval(() => {
+    if (++simIndex >= simCoords.length) { stopSimulation(); return showToast("Đã tới điểm đến!"); }
+    const pt = simCoords[simIndex];
+    if (map) { if (!simMarker) simMarker = L.circleMarker(pt, { radius: 8, color: "#f59e0b" }).addTo(map); else simMarker.setLatLng(pt); }
+    const s = steps.find(x => x.at >= simIndex);
+    if (!s) return;
+    let d = 0;
+    for (let i = simIndex; i < s.at; i++) d += calcApproxMeters(...simCoords[i], ...simCoords[i + 1]);
+    showStep(d, s.turn);
+  }, 650);
+}
+// Chạm giữ bản đồ để chọn điểm đến; lấy GPS thật nếu trình duyệt cho phép
+window.addEventListener("load", () => setTimeout(() => {
+  if (map) map.on("contextmenu", e => selectQuickPlace("Điểm trên bản đồ", e.latlng.lat, e.latlng.lng));
+  navigator.geolocation?.getCurrentPosition(p => {
+    Object.assign(START_POINT, { name: "Vị trí của bạn", lat: p.coords.latitude, lng: p.coords.longitude });
+    startMarker?.setLatLng([START_POINT.lat, START_POINT.lng]); recenterMap();
+  });
+}, 500));
+</script>
+</body>
+</html>

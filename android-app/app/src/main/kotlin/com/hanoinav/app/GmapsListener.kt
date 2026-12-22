@@ -31,7 +31,7 @@ class GmapsListener : NotificationListenerService() {
         val now = System.currentTimeMillis()
         if (payload == lastPayload && now - lastSentAt < 3000) return   // Maps hay đăng lại thông báo giống hệt
         lastPayload = payload; lastSentAt = now
-        AppState.lastText = "$d m · $street"
+        AppState.lastText = "${formatDistance(d)} · $street"
         Watch.adapter.send(this, payload)
     }
 

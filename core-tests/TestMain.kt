@@ -128,5 +128,8 @@ fun main() {
     ok("Chunker ghép lại đúng", back.toByteArray().contentEquals(blob))
     ok("Gói < 700 ký tự", parts.all { it.length < 700 }, "(max ${parts.maxOf { it.length }})")
 
+    // --- Định dạng khoảng cách ---
+    listOf(0 to "0 m", 42 to "42 m", 99 to "99 m", 100 to "100 m", 120 to "100 m", 125 to "150 m", 200 to "200 m", 446 to "450 m", 974 to "950 m", 975 to "1,0 km", 999 to "1,0 km", 1000 to "1,0 km", 1250 to "1,3 km", 6900 to "6,9 km", 12345 to "12,3 km").forEach { (m, want) -> ok("Khoảng cách $m", formatDistance(m) == want, "(${formatDistance(m)})") }
+
     println("\n$passed test đạt")
 }

@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import navcore.Maneuver
+import navcore.formatDistance
 
 val Lilac = Color(0xFFB69BF5); val Pink = Color(0xFFF4A6D7); val Bg = Color(0xFFFBF5FF); val Card = Color(0xFFF1E6FF)
 
@@ -191,10 +192,10 @@ fun ScreenTab() {
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("● Đang dẫn đường", fontSize = 10.sp, color = Color(0xFF9A9AA6))
                 Image(painterResource(R.drawable.m2), null, Modifier.padding(top = 6.dp).size((arrow * k).dp))
-                Text("200 m", fontSize = (dist * k).sp, color = Color(android.graphics.Color.parseColor(accent)))
+                Text(formatDistance(200), fontSize = (dist * k).sp, color = Color(android.graphics.Color.parseColor(accent)))
                 Text("Nguyen Chi Thanh", fontSize = (name * k).sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 if (mapMode > 0) Box(Modifier.padding(top = 8.dp).size((176 * k).dp, (110 * k).dp).background(Color(0xFFE9E3F3), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFF3A3A46), RoundedCornerShape(8.dp)))
-                Text("Đến 13:39  4.2 km", fontSize = 10.sp, color = Color(0xFF9A9AA6), modifier = Modifier.padding(top = 6.dp))
+                Text("Đến 13:39  ${formatDistance(4200)}", fontSize = 10.sp, color = Color(0xFF9A9AA6), modifier = Modifier.padding(top = 6.dp))
             }
         }
         Section("Tùy chỉnh hiển thị") {

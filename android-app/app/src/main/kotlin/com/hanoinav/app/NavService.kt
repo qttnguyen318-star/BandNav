@@ -70,7 +70,7 @@ class NavService : Service(), LocationListener {
         if (s.cue != Cue.NONE || payload != lastSent && now - lastSentAt >= 1000 || now - lastSentAt >= 3000) {
             Watch.adapter.send(this, payload); lastSent = payload; lastSentAt = now
         }
-        AppState.lastText = "${s.metersToTurn} m · ${s.street}"
+        AppState.lastText = "${formatDistance(s.metersToTurn)} · ${s.street}"
 
         if (wantMap && !mapBusy && now - lastMapAt >= Prefs.mapIntervalSec * 1000L) {
             lastMapAt = now; mapBusy = true

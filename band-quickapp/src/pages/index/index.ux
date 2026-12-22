@@ -53,6 +53,7 @@ import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
 import file from '@system.file'
 import { ImageAssembler } from '../../common/assembler.js'
+import { formatDistance } from '../../common/format.js'
 
 export default {
   private: {
@@ -126,9 +127,9 @@ export default {
   onNav(m) {
     this.status = m.o ? 'Đang tính lại…' : 'Đang dẫn đường'
     this.arrowSrc = '/common/m' + (m.m >= 0 && m.m <= 10 ? m.m : 0) + '.png'
-    this.distText = m.d >= 1000 ? (m.d / 1000).toFixed(1) + ' km' : m.d + ' m'
+    this.distText = formatDistance(m.d)
     this.street = m.o ? 'Lệch tuyến' : (m.s || '')
-    this.etaText = (m.e ? 'Đến ' + m.e : '') + (m.r !== undefined ? '  ' + (m.r >= 1000 ? (m.r / 1000).toFixed(1) + ' km' : m.r + ' m') : '')
+    this.etaText = (m.e ? 'Đến ' + m.e : '') + (m.r !== undefined ? '  ' + formatDistance(m.r) : '')
     this.speedText = m.v !== undefined ? m.v + ' km/h' : ''
     // mp = 1: điện thoại đang gửi ảnh bản đồ; mp = 0: ẩn ảnh, về chế độ mũi tên lớn
     if (!m.mp && this.hasMap) { this.hasMap = false }
